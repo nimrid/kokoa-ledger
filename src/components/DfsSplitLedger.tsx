@@ -14,6 +14,7 @@ import {
   formatUsdc,
   shortenAddress,
 } from "@/lib/constants";
+import { confirmSignature } from "@/lib/confirmTx";
 import type { TrancheRecord } from "@/lib/storage";
 
 interface DfsSplitLedgerProps {
@@ -51,7 +52,7 @@ export function DfsSplitLedger({
         feeUnclaimed,
       });
       const sig = await sendTransaction(tx, connection);
-      await connection.confirmTransaction(sig, "confirmed");
+      await confirmSignature(connection, sig);
       await onTxConfirmed(`DFS Claim (${label})`, sig);
       setStatusMsg({
         type: "ok",

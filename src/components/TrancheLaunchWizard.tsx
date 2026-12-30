@@ -14,6 +14,7 @@ import {
   validateDfsRecipients,
 } from "@/lib/meteora/dfs";
 import { buildLaunchDbcTrancheTx } from "@/lib/meteora/dbc";
+import { confirmSignature } from "@/lib/confirmTx";
 import type { TrancheRecord } from "@/lib/storage";
 
 interface TrancheLaunchWizardProps {
@@ -180,7 +181,7 @@ export function TrancheLaunchWizard({ onLaunched }: TrancheLaunchWizardProps) {
       const dfsSig = await sendTransaction(dfsTx, connection, {
         signers: [dfsBaseKeypair],
       });
-      await connection.confirmTransaction(dfsSig, "confirmed");
+      await confirmSignature(connection, dfsSig);
       setDeployedSigs((s) => ({ ...s, dfsSig }));
 
       // Tx 2: Create Meteora DBC Config + Virtual Pool wired to feeClaimer = feeVaultPda
@@ -211,7 +212,7 @@ export function TrancheLaunchWizard({ onLaunched }: TrancheLaunchWizardProps) {
       const dbcSig = await sendTransaction(dbcTx, connection, {
         signers: [configKeypair, baseMintKeypair],
       });
-      await connection.confirmTransaction(dbcSig, "confirmed");
+      await confirmSignature(connection, dbcSig);
       setDeployedSigs((s) => ({ ...s, dbcSig }));
 
       const holderPool =

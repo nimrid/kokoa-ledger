@@ -12,6 +12,7 @@ import {
 } from "@/lib/meteora/dbc";
 import { buildDammV2SwapTx, getDammV2SwapQuote } from "@/lib/meteora/dammv2";
 import { explorerTxUrl, TRANCHE_TOKEN_DECIMALS, USDC_DECIMALS } from "@/lib/constants";
+import { confirmSignature } from "@/lib/confirmTx";
 import type { TrancheRecord } from "@/lib/storage";
 
 interface SwapTicketProps {
@@ -153,7 +154,7 @@ export function SwapTicket({
       }
 
       const sig = await sendTransaction(tx, connection);
-      await connection.confirmTransaction(sig, "confirmed");
+      await confirmSignature(connection, sig);
       const label = `${venue === "dbc" ? "DBC" : "DAMM v2"} ${
         side === "buy" ? "Buy" : "Sell"
       } ${amountInput} ${side === "buy" ? quoteSymbol : baseSymbol}`;

@@ -14,6 +14,7 @@ import {
   formatUsdc,
   shortenAddress,
 } from "@/lib/constants";
+import { confirmSignature } from "@/lib/confirmTx";
 import type { EpochRecord, TrancheRecord } from "@/lib/storage";
 
 interface EpochClaimsTableProps {
@@ -123,7 +124,7 @@ export function EpochClaimsTable({
       });
 
       const sig = await sendTransaction(tx, connection);
-      await connection.confirmTransaction(sig, "confirmed");
+      await confirmSignature(connection, sig);
       await onTxConfirmed(
         `Merkle Receipt Claim (Epoch #${ep.epochIndex} · ${ep.shipmentRef})`,
         sig

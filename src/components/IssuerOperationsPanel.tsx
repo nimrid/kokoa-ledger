@@ -17,6 +17,7 @@ import {
 import { buildManualMigrateToDammV2Tx } from "@/lib/meteora/dbc";
 import { buildInitializeEpochIx } from "@/lib/anchor/distributor";
 import { explorerTxUrl, formatUsdc, USDC_DECIMALS } from "@/lib/constants";
+import { confirmSignature } from "@/lib/confirmTx";
 import type { TrancheRecord } from "@/lib/storage";
 
 interface IssuerOperationsPanelProps {
@@ -170,7 +171,7 @@ export function IssuerOperationsPanel({
                     amountAtomic: atomic,
                   });
                   const sig = await sendTransaction(tx, connection);
-                  await connection.confirmTransaction(sig, "confirmed");
+                  await confirmSignature(connection, sig);
                   return { sig };
                 })
               }
@@ -210,7 +211,7 @@ export function IssuerOperationsPanel({
                     virtualPool: new PublicKey(tranche.dbcPool),
                   });
                   const sig = await sendTransaction(tx, connection);
-                  await connection.confirmTransaction(sig, "confirmed");
+                  await confirmSignature(connection, sig);
                   return { sig };
                 })
               }
@@ -232,7 +233,7 @@ export function IssuerOperationsPanel({
                     virtualPool: new PublicKey(tranche.dbcPool),
                   });
                   const sig = await sendTransaction(tx, connection);
-                  await connection.confirmTransaction(sig, "confirmed");
+                  await confirmSignature(connection, sig);
                   return { sig };
                 })
               }
@@ -254,7 +255,7 @@ export function IssuerOperationsPanel({
                     virtualPool: new PublicKey(tranche.dbcPool),
                   });
                   const sig = await sendTransaction(tx, connection);
-                  await connection.confirmTransaction(sig, "confirmed");
+                  await confirmSignature(connection, sig);
                   return { sig };
                 })
               }
@@ -317,7 +318,7 @@ export function IssuerOperationsPanel({
                   const sig = await sendTransaction(res.tx, connection, {
                     signers: res.signers,
                   });
-                  await connection.confirmTransaction(sig, "confirmed");
+                  await confirmSignature(connection, sig);
                   setDammPoolInput(res.dammV2Pool);
                   setDammPosInput(res.dammV2Position);
                   setDammNftInput(res.dammV2PositionNftAccount);
@@ -349,7 +350,7 @@ export function IssuerOperationsPanel({
                     dfsVaultPda: new PublicKey(tranche.dfsVaultPda),
                   });
                   const sig = await sendTransaction(tx, connection);
-                  await connection.confirmTransaction(sig, "confirmed");
+                  await confirmSignature(connection, sig);
                   return { sig };
                 })
               }
@@ -373,7 +374,7 @@ export function IssuerOperationsPanel({
                     dammV2PositionNftAccount: new PublicKey(dammNftInput.trim()),
                   });
                   const sig = await sendTransaction(tx, connection);
-                  await connection.confirmTransaction(sig, "confirmed");
+                  await confirmSignature(connection, sig);
                   return {
                     sig,
                     extraPatch: {
@@ -479,7 +480,7 @@ export function IssuerOperationsPanel({
                       .add(...claimToEpochTx.instructions);
 
                     const sig = await sendTransaction(combinedTx, connection);
-                    await connection.confirmTransaction(sig, "confirmed");
+                    await confirmSignature(connection, sig);
 
                     // 3. Persist epoch manifest only after on-chain confirmation
                     await fetch(`/api/epochs/${tranche.baseMint}`, {
