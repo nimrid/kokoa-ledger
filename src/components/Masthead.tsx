@@ -16,7 +16,8 @@ interface MastheadProps {
 }
 
 const NAV_ITEMS = [
-  { href: "/", label: "Trade Desk" },
+  { href: "/", label: "Overview" },
+  { href: "/desk", label: "Trade Desk" },
   { href: "/claims", label: "Vault & Claims" },
   { href: "/issuer", label: "Issuer Desk" },
 ];

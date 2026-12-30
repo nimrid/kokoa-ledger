@@ -1,274 +1,305 @@
-"use client";
-
-import React, { useCallback, useEffect, useState } from "react";
+import React from "react";
 import Link from "next/link";
-import { useConnection } from "@solana/wallet-adapter-react";
-import { PublicKey } from "@solana/web3.js";
-import { MapPin, Scale, Calendar, Award, ArrowUpRight } from "lucide-react";
+import { ArrowRight, ExternalLink } from "lucide-react";
 import { Masthead } from "@/components/Masthead";
-import { BondingCurveChart } from "@/components/BondingCurveChart";
-import { CashFlowPipeline } from "@/components/CashFlowPipeline";
-import { SwapTicket } from "@/components/SwapTicket";
-import { fetchDbcPoolSummary, type DbcPoolSummary } from "@/lib/meteora/dbc";
-import { fetchDfsVaultState, type DfsVaultBreakdown } from "@/lib/meteora/dfs";
-import type { EpochRecord, TrancheRecord } from "@/lib/storage";
+import {
+  COCOA_DISTRIBUTOR_PROGRAM_ID,
+  DAMM_V2_PROGRAM_ID,
+  DBC_PROGRAM_ID,
+  DFS_PROGRAM_ID,
+  explorerAddressUrl,
+  shortenAddress,
+} from "@/lib/constants";
 
-export default function TradeDeskPage() {
-  const { connection } = useConnection();
-  const [tranches, setTranches] = useState<TrancheRecord[]>([]);
-  const [selectedId, setSelectedId] = useState<string>("");
-  const [dbcState, setDbcState] = useState<DbcPoolSummary | null>(null);
-  const [dfsState, setDfsState] = useState<DfsVaultBreakdown | null>(null);
-  const [epochs, setEpochs] = useState<EpochRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+const STEPS = [
+  {
+    num: "01",
+    title: "A cocoa co-op lists its upcoming harvest",
+    body: "Instead of taking a high-interest local advance, a vetted cooperative launches a fixed harvest batch on Solana and locks a permanent payout split across 2–5 wallets—covering farm operations, export logistics, quality grading, and backers.",
+  },
+  {
+    num: "02",
+    title: "Backers fund upfront in USDC and trade freely",
+    body: "Diaspora investors, specialty buyers, and traders buy shares of the harvest tranche in USDC on a Meteora bonding curve. When the funding goal is reached, working capital is released to the co-op and open trading continues on Meteora DAMM v2.",
+  },
+  {
+    num: "03",
+    title: "Export receipts flow straight back on-chain",
+    body: "When the cocoa ships and the buyer settles in USDC, the payment goes into Meteora’s immutable fee-sharing vault. Every token holder can then claim their exact pro-rata share directly to their wallet—no middlemen, no opaque spreadsheets.",
+  },
+];
 
-  const activeTranche =
-    tranches.find((t) => t.id === selectedId) ?? tranches[0] ?? null;
+const LIVE_CONTRACTS = [
+  {
+    name: "Meteora Bonding Curve (DBC)",
+    address: DBC_PROGRAM_ID.toBase58(),
+    role: "Upfront harvest raise & price discovery",
+  },
+  {
+    name: "Meteora DAMM v2",
+    address: DAMM_V2_PROGRAM_ID.toBase58(),
+    role: "Post-graduation secondary liquidity",
+  },
+  {
+    name: "Meteora Dynamic Fee Sharing",
+    address: DFS_PROGRAM_ID.toBase58(),
+    role: "Immutable 2–5 wallet USDC split vault",
+  },
+  {
+    name: "Kokoa Merkle Receipt Distributor",
+    address: COCOA_DISTRIBUTOR_PROGRAM_ID.toBase58(),
+    role: "Trustless pro-rata holder claims",
+  },
+];
 
-  const loadRegistry = useCallback(async () => {
-    try {
-      const res = await fetch("/api/tranches", { cache: "no-store" });
-      const data = (await res.json()) as { tranches?: TrancheRecord[] };
-      const list = data.tranches ?? [];
-      setTranches(list);
-      if (list.length > 0 && !selectedId) {
-        setSelectedId(list[0].id);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedId]);
-
-  useEffect(() => {
-    loadRegistry();
-  }, [loadRegistry]);
-
-  const refreshOnChain = useCallback(async () => {
-    if (!activeTranche) {
-      setDbcState(null);
-      setDfsState(null);
-      setEpochs([]);
-      return;
-    }
-
-    const [dbc, dfs, epochRes] = await Promise.all([
-      fetchDbcPoolSummary(activeTranche.dbcPool),
-      fetchDfsVaultState(connection, new PublicKey(activeTranche.dfsVaultPda)),
-      fetch(`/api/epochs/${activeTranche.baseMint}`, { cache: "no-store" })
-        .then((r) => r.json())
-        .catch(() => ({ epochs: [] })),
-    ]);
-
-    setDbcState(dbc);
-    setDfsState(dfs);
-    setEpochs(epochRes.epochs ?? []);
-  }, [activeTranche, connection]);
-
-  useEffect(() => {
-    refreshOnChain();
-  }, [refreshOnChain]);
-
-  async function handleTxConfirmed(label: string, signature: string) {
-    if (!activeTranche) return;
-    await fetch("/api/tranches", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        idOrMint: activeTranche.baseMint,
-        appendTx: { label, signature, timestamp: new Date().toISOString() },
-      }),
-    });
-    await loadRegistry();
-    await refreshOnChain();
-  }
-
-  const epochTotalDistributed = epochs.reduce(
-    (sum, e) => sum + BigInt(e.totalAmount),
-    0n
-  );
-
-  // Flagship pilot defaults when no devnet tranche has been deployed yet
-  const displayName =
-    activeTranche?.name ?? "Ondo Origin Cacao Co-op — Main Crop 2027 Tranche";
-  const displaySymbol = activeTranche?.symbol ?? "ONDO-27A";
-  const displayOrigin =
-    activeTranche?.origin ?? "Idanre & Ile-Oluji, Ondo State, Nigeria";
-  const displayVolume = activeTranche?.volumeMt ?? 45;
-  const displayGrade = activeTranche?.grade ?? "Grade-1 Fermented Specialty";
-  const displayHarvest = activeTranche?.harvestWindow ?? "Oct 2026 – Feb 2027";
-  const displayQuoteSymbol = activeTranche?.quoteSymbol ?? "tUSDC";
-  const displayThresholdAtomic =
-    dbcState?.migrationQuoteThreshold ??
-    BigInt((activeTranche?.migrationQuoteThresholdUsdc ?? 500) * 1_000_000);
-  const displayMigFeePct = activeTranche?.migrationFeePercent ?? 25;
-
+export default function LandingPage() {
   return (
     <div className="min-h-screen flex flex-col">
-      <Masthead
-        signatures={activeTranche?.txSignatures ?? []}
-        trancheSymbol={displaySymbol}
-      />
+      <Masthead />
 
-      <main className="flex-1 max-w-[1340px] w-full mx-auto px-5 sm:px-8 py-8 space-y-6">
-        {/* Tranche switcher strip when multiple devnet tranches exist */}
-        {tranches.length > 1 && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono-tabular text-[10px] uppercase tracking-[0.16em] text-[#6B5A50] mr-1">
-              Active Tranches:
-            </span>
-            {tranches.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setSelectedId(t.id)}
-                className={`px-3 py-1 text-xs font-mono-tabular border cursor-pointer transition-colors ${
-                  activeTranche?.id === t.id
-                    ? "bg-[#1F1713] text-[#FBF9F4] border-[#1F1713]"
-                    : "bg-[#FBF9F4] text-[#6B5A50] border-[#DED5C7] hover:border-[#1F1713]"
-                }`}
-              >
-                {t.symbol} · {t.volumeMt} MT
-              </button>
-            ))}
-          </div>
-        )}
+      <main className="flex-1 max-w-[1340px] w-full mx-auto px-5 sm:px-8 py-10 sm:py-14 space-y-14">
+        {/* Editorial Hero */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start border-b border-[#DED5C7] pb-12">
+          <div className="lg:col-span-8 space-y-6">
+            <p className="font-mono-tabular text-[11px] uppercase tracking-[0.2em] text-[#A84423] font-semibold">
+              Pre-Harvest Cocoa Financing · Settled in USDC on Solana Devnet
+            </p>
 
-        {/* Editorial Lot Masthead / Bill-of-Lading Header */}
-        <section className="ledger-panel p-6 sm:p-7">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="max-w-3xl">
-              <div className="flex flex-wrap items-center gap-2.5 mb-2">
-                <span className="font-mono-tabular text-[11px] font-semibold uppercase tracking-[0.16em] px-2 py-0.5 bg-[#1F1713] text-[#FBF9F4]">
-                  {displaySymbol}
-                </span>
-                {activeTranche ? (
-                  <span
-                    className={`font-mono-tabular text-[10px] uppercase tracking-[0.14em] px-2.5 py-0.5 border ${
-                      activeTranche.status === "graduated" || dbcState?.isMigrated
-                        ? "bg-[#EAF2EC] text-[#23533A] border-[#23533A]/30"
-                        : "bg-[#FAF1DF] text-[#9A6B16] border-[#9A6B16]/30"
-                    }`}
-                  >
-                    {activeTranche.status === "graduated" || dbcState?.isMigrated
-                      ? "Graduated to Meteora DAMM v2"
-                      : "Bonding Curve Active on Devnet"}
-                  </span>
-                ) : (
-                  <span className="font-mono-tabular text-[10px] uppercase tracking-[0.14em] px-2.5 py-0.5 border border-[#C8BBA6] bg-[#EFE9DC] text-[#6B5A50]">
-                    {loading ? "Syncing Devnet…" : "Pilot Blueprint · Ready to Deploy"}
-                  </span>
-                )}
-              </div>
+            <h1 className="font-display text-4xl sm:text-5xl lg:text-[56px] font-medium tracking-tight text-[#1F1713] leading-[1.06]">
+              Upfront capital for cocoa cooperatives. Real export cash flows for
+              backers.
+            </h1>
 
-              <h1 className="font-display text-3xl sm:text-4xl font-medium tracking-tight text-[#1F1713] leading-tight">
-                {displayName}
-              </h1>
-              <p className="text-sm text-[#6B5A50] mt-2 leading-relaxed">
-                Fractionalized pre-harvest cocoa offtake tranche settled in{" "}
-                {displayQuoteSymbol}. Buyers provide upfront liquidity on
-                Meteora DBC; trading fees, graduation working-capital release,
-                and export bill-of-lading receipts flow through an immutable
-                Meteora DFS vault into trustless Anchor Merkle holder claims.
-              </p>
-            </div>
+            <p className="text-base sm:text-lg text-[#6B5A50] max-w-2xl leading-relaxed">
+              Specialty cocoa farmers often wait 60 to 90 days for export buyers
+              to pay—forcing them into predatory local loans.{" "}
+              <strong className="font-medium text-[#1F1713]">
+                Kokoa Ledger
+              </strong>{" "}
+              lets a vetted cooperative raise working capital upfront in USDC,
+              while future export receipts automatically flow back on-chain for
+              token holders to claim directly.
+            </p>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-3 pt-2">
               <Link
-                href="/claims"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#C8BBA6] bg-[#F6F2EA] hover:bg-[#EFE9DC] text-xs font-mono-tabular text-[#1F1713]"
+                href="/desk"
+                className="inline-flex items-center gap-2 px-6 py-3 bg-[#A84423] hover:bg-[#8E3619] text-[#FBF9F4] font-mono-tabular text-xs uppercase tracking-[0.16em] font-semibold transition-colors"
               >
-                Vault &amp; Claims
-                <ArrowUpRight className="w-3.5 h-3.5" />
+                Open Trade Desk
+                <ArrowRight className="w-3.5 h-3.5" />
               </Link>
               <Link
                 href="/issuer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#1F1713] hover:bg-[#A84423] text-xs font-mono-tabular text-[#FBF9F4] transition-colors"
+                className="inline-flex items-center gap-2 px-6 py-3 border border-[#1F1713] bg-[#FBF9F4] hover:bg-[#EFE9DC] text-[#1F1713] font-mono-tabular text-xs uppercase tracking-[0.16em] font-medium transition-colors"
               >
-                Issuer Desk
-                <ArrowUpRight className="w-3.5 h-3.5" />
+                Launch a Harvest Tranche
+              </Link>
+              <Link
+                href="/claims"
+                className="px-3 py-3 font-mono-tabular text-xs uppercase tracking-[0.14em] text-[#6B5A50] hover:text-[#1F1713] underline underline-offset-4"
+              >
+                View Vault &amp; Claims
               </Link>
             </div>
           </div>
 
-          {/* Commodity Metadata Strip */}
-          <dl className="mt-6 pt-5 border-t border-[#DED5C7] grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div>
-              <dt className="flex items-center gap-1.5 font-mono-tabular text-[10px] uppercase tracking-[0.14em] text-[#8A786D]">
-                <MapPin className="w-3 h-3 text-[#A84423]" />
-                Origin Cooperative
-              </dt>
-              <dd className="text-sm font-medium text-[#1F1713] mt-1">
-                {displayOrigin}
-              </dd>
+          {/* Right-hand Editorial Lot Specimen Card */}
+          <aside className="lg:col-span-4 ledger-panel p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-[#DED5C7] pb-3">
+              <span className="font-mono-tabular text-[10px] uppercase tracking-[0.18em] text-[#6B5A50]">
+                Flagship Pilot Lot
+              </span>
+              <span className="font-mono-tabular text-[10px] uppercase tracking-[0.14em] px-2 py-0.5 bg-[#EAF2EC] text-[#23533A] border border-[#23533A]/25">
+                ONDO-27A
+              </span>
             </div>
+
             <div>
-              <dt className="flex items-center gap-1.5 font-mono-tabular text-[10px] uppercase tracking-[0.14em] text-[#8A786D]">
-                <Scale className="w-3 h-3 text-[#A84423]" />
-                Contracted Lot Volume
-              </dt>
-              <dd className="font-mono-tabular text-sm font-medium text-[#1F1713] mt-1">
-                {displayVolume} Metric Tons
-              </dd>
+              <h2 className="font-display text-2xl font-medium text-[#1F1713] leading-snug">
+                Ondo Origin Cacao Co-op
+              </h2>
+              <p className="text-xs text-[#6B5A50] mt-1">
+                Idanre &amp; Ile-Oluji, Ondo State, Nigeria · Main Crop 2027
+              </p>
             </div>
-            <div>
-              <dt className="flex items-center gap-1.5 font-mono-tabular text-[10px] uppercase tracking-[0.14em] text-[#8A786D]">
-                <Award className="w-3 h-3 text-[#A84423]" />
-                Quality Grade
-              </dt>
-              <dd className="text-sm font-medium text-[#1F1713] mt-1">
-                {displayGrade}
-              </dd>
-            </div>
-            <div>
-              <dt className="flex items-center gap-1.5 font-mono-tabular text-[10px] uppercase tracking-[0.14em] text-[#8A786D]">
-                <Calendar className="w-3 h-3 text-[#A84423]" />
-                Harvest &amp; Settlement Window
-              </dt>
-              <dd className="font-mono-tabular text-sm font-medium text-[#1F1713] mt-1">
-                {displayHarvest}
-              </dd>
-            </div>
-          </dl>
+
+            <dl className="divide-y divide-[#DED5C7] border-y border-[#DED5C7] text-xs">
+              <div className="py-2.5 flex items-center justify-between">
+                <dt className="text-[#6B5A50]">Contracted Harvest</dt>
+                <dd className="font-mono-tabular font-semibold text-[#1F1713]">
+                  45 Metric Tons · Grade-1
+                </dd>
+              </div>
+              <div className="py-2.5 flex items-center justify-between">
+                <dt className="text-[#6B5A50]">Settlement Currency</dt>
+                <dd className="font-mono-tabular font-semibold text-[#1F1713]">
+                  USDC (Solana Devnet)
+                </dd>
+              </div>
+              <div className="py-2.5 flex items-center justify-between">
+                <dt className="text-[#6B5A50]">Stakeholder Split</dt>
+                <dd className="font-mono-tabular font-semibold text-[#1F1713]">
+                  2–5 Immutable Wallets
+                </dd>
+              </div>
+              <div className="py-2.5 flex items-center justify-between">
+                <dt className="text-[#6B5A50]">Holder Payouts</dt>
+                <dd className="font-mono-tabular font-semibold text-[#23533A]">
+                  Direct On-Chain Claim
+                </dd>
+              </div>
+            </dl>
+
+            <p className="text-[11px] text-[#8A786D] leading-relaxed">
+              Need test funds? Connect any Solana devnet wallet and click{" "}
+              <strong className="text-[#1F1713]">Faucet 250 tUSDC</strong> in
+              the top bar to try the entire flow end-to-end.
+            </p>
+          </aside>
         </section>
 
-        {/* Primary Two-Column Desk Layout (65% Curve & Pipeline | 35% Trade Ticket) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-8 space-y-6">
-            <BondingCurveChart
-              quoteReserveAtomic={dbcState?.quoteReserve ?? 0n}
-              migrationThresholdAtomic={displayThresholdAtomic}
-              migrationFeePercent={displayMigFeePct}
-              progressPercent={dbcState?.progressPercent ?? 0}
-              quoteSymbol={displayQuoteSymbol}
-              status={
-                activeTranche
-                  ? activeTranche.status === "graduated" || dbcState?.isMigrated
-                    ? "graduated"
-                    : "bonding"
-                  : "preview"
-              }
-            />
-
-            <CashFlowPipeline
-              dbcPool={activeTranche?.dbcPool}
-              dammV2Pool={activeTranche?.dammV2Pool}
-              dfsVaultPda={activeTranche?.dfsVaultPda}
-              dfsTotalFundedAtomic={dfsState?.totalFundedFee ?? 0n}
-              epochCount={epochs.length}
-              epochTotalDistributedAtomic={epochTotalDistributed}
-              quoteSymbol={displayQuoteSymbol}
-              recipientCount={activeTranche?.recipients.length ?? 4}
-            />
+        {/* Plain-English Problem vs Solution */}
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="ledger-panel p-6 sm:p-7">
+            <p className="font-mono-tabular text-[10px] uppercase tracking-[0.18em] text-[#8A786D]">
+              The Problem Today
+            </p>
+            <h2 className="font-display text-2xl font-medium text-[#1F1713] mt-1.5">
+              Great harvests, predatory financing.
+            </h2>
+            <p className="text-sm text-[#6B5A50] mt-3 leading-relaxed">
+              Emerging-market cocoa cooperatives produce some of the world’s
+              most valuable agricultural exports, yet still struggle to pay
+              farmers on delivery. Waiting months for export wires leaves them
+              choosing between high-cost middlemen or delayed harvests.
+            </p>
           </div>
 
-          <div className="lg:col-span-4">
-            <SwapTicket
-              tranche={activeTranche}
-              dbcState={dbcState}
-              onTxConfirmed={handleTxConfirmed}
-            />
+          <div className="ledger-panel p-6 sm:p-7 border-l-2 border-l-[#23533A]">
+            <p className="font-mono-tabular text-[10px] uppercase tracking-[0.18em] text-[#23533A] font-semibold">
+              What Kokoa Ledger Changes
+            </p>
+            <h2 className="font-display text-2xl font-medium text-[#1F1713] mt-1.5">
+              Transparent working capital, settled automatically.
+            </h2>
+            <p className="text-sm text-[#6B5A50] mt-3 leading-relaxed">
+              By turning a single pre-harvest offtake contract into a tradeable
+              USDC tranche, communities and diaspora backers can fund the
+              harvest upfront—while every dollar of trading fees and export
+              proceeds is accounted for and claimable in the open on Solana.
+            </p>
           </div>
-        </div>
+        </section>
+
+        {/* How It Works in 3 Plain Steps */}
+        <section className="space-y-6">
+          <div className="border-b border-[#DED5C7] pb-4 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="font-mono-tabular text-[10px] uppercase tracking-[0.18em] text-[#6B5A50]">
+                Step by Step
+              </p>
+              <h2 className="font-display text-3xl font-medium text-[#1F1713] mt-0.5">
+                How it works in plain terms
+              </h2>
+            </div>
+            <Link
+              href="/desk"
+              className="font-mono-tabular text-xs text-[#A84423] hover:text-[#8E3619] underline underline-offset-4"
+            >
+              Inspect live curve &amp; pipeline →
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {STEPS.map((step) => (
+              <article
+                key={step.num}
+                className="ledger-panel p-6 flex flex-col justify-between"
+              >
+                <div>
+                  <span className="font-mono-tabular text-xs font-semibold text-[#A84423] tracking-[0.18em]">
+                    STEP {step.num}
+                  </span>
+                  <h3 className="font-display text-xl font-medium text-[#1F1713] mt-2 leading-snug">
+                    {step.title}
+                  </h3>
+                  <p className="text-sm text-[#6B5A50] mt-3 leading-relaxed">
+                    {step.body}
+                  </p>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        {/* Who It's For */}
+        <section className="ledger-panel p-6 sm:p-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 divide-y md:divide-y-0 md:divide-x divide-[#DED5C7]">
+            <div className="space-y-2.5">
+              <p className="font-mono-tabular text-[10px] uppercase tracking-[0.18em] text-[#A84423] font-semibold">
+                For Cooperatives &amp; Export Aggregators
+              </p>
+              <h3 className="font-display text-2xl font-medium text-[#1F1713]">
+                Raise harvest capital without predatory deals
+              </h3>
+              <p className="text-sm text-[#6B5A50] leading-relaxed">
+                Issue a fixed tranche ahead of harvest, lock transparent splits
+                for farm operations, logistics, and quality inspection, and
+                settle export buyers’ USDC payments on-chain in one click.
+              </p>
+            </div>
+
+            <div className="pt-6 md:pt-0 md:pl-8 space-y-2.5">
+              <p className="font-mono-tabular text-[10px] uppercase tracking-[0.18em] text-[#23533A] font-semibold">
+                For Diaspora Backers &amp; Commodity Traders
+              </p>
+              <h3 className="font-display text-2xl font-medium text-[#1F1713]">
+                Real-world cash flows uncorrelated with crypto hype
+              </h3>
+              <p className="text-sm text-[#6B5A50] leading-relaxed">
+                Back a real specialty cocoa harvest, trade secondary liquidity
+                on Meteora as the export date approaches, and claim your exact
+                pro-rata share of USDC export receipts directly from the vault.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Verified On-Chain Infrastructure Strip */}
+        <section className="border-t border-[#DED5C7] pt-8">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <p className="font-mono-tabular text-[10px] uppercase tracking-[0.18em] text-[#6B5A50]">
+              Verified Live Programs on Solana Devnet
+            </p>
+            <span className="font-mono-tabular text-[11px] text-[#23533A]">
+              100% real devnet transactions · Zero simulated swaps
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {LIVE_CONTRACTS.map((c) => (
+              <a
+                key={c.name}
+                href={explorerAddressUrl(c.address)}
+                target="_blank"
+                rel="noreferrer"
+                className="border border-[#DED5C7] bg-[#FBF9F4] hover:border-[#1F1713] p-4 transition-colors block"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[#1F1713]">
+                    {c.name}
+                  </p>
+                  <ExternalLink className="w-3 h-3 text-[#8A786D] shrink-0" />
+                </div>
+                <p className="text-[11px] text-[#6B5A50] mt-1">{c.role}</p>
+                <p className="font-mono-tabular text-[11px] text-[#A84423] mt-2">
+                  {shortenAddress(c.address, 6)}
+                </p>
+              </a>
+            ))}
+          </div>
+        </section>
       </main>
     </div>
   );
