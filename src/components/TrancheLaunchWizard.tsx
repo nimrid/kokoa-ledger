@@ -36,7 +36,7 @@ export function TrancheLaunchWizard({ onLaunched }: TrancheLaunchWizardProps) {
 
   // Step 1: Lot & Offtake Terms
   const [coopName, setCoopName] = useState("Ondo Origin Cacao Cooperative");
-  const [name, setName] = useState("Ondo Origin Cacao Co-op — Main Crop 2027");
+  const [name, setName] = useState("Ondo Origin Cacao 2027");
   const [symbol, setSymbol] = useState("ONDO-27A");
   const [origin, setOrigin] = useState("Idanre & Ile-Oluji, Ondo State, Nigeria");
   const [volumeMt, setVolumeMt] = useState("45");

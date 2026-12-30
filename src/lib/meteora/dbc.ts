@@ -155,6 +155,15 @@ export async function buildLaunchDbcTrancheTx(
     },
   });
 
+  const onChainName = Buffer.from(params.name.trim(), "utf8")
+    .subarray(0, 32)
+    .toString("utf8")
+    .replace(/\uFFFD/g, "");
+  const onChainSymbol = Buffer.from(params.symbol.trim(), "utf8")
+    .subarray(0, 10)
+    .toString("utf8")
+    .replace(/\uFFFD/g, "");
+
   const { instructions } = await client.partner.createConfigAndPool({
     ...curveConfig,
     config: toKitSigner(configKeypair.publicKey),
@@ -163,8 +172,8 @@ export async function buildLaunchDbcTrancheTx(
     quoteMint: toKitAddress(params.quoteMint),
     payer: toKitSigner(params.payer),
     preCreatePoolParam: {
-      name: params.name,
-      symbol: params.symbol,
+      name: onChainName,
+      symbol: onChainSymbol,
       uri: params.uri,
       poolCreator: toKitSigner(params.creator),
       baseMint: toKitSigner(baseMintKeypair.publicKey),
