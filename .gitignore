@@ -8,4 +8,6 @@ dist/
 anchor/target/
 anchor/.anchor/
 data/faucet-keypair.json
+next-env.d.ts
+tsconfig.tsbuildinfo
 *.log
