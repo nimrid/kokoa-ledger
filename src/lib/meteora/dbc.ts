@@ -295,7 +295,9 @@ export async function buildDbcSwapTx(params: {
 
 /**
  * Triggers manual devnet migration from completed DBC virtual pool to Meteora DAMM v2.
- * Returns the transaction and the two generated position NFT keypair addresses.
+ * Uses web3.js Keypairs for both position NFT mints so Wallet Adapter can co-sign via
+ * `sendTransaction(tx, connection, { signers })`, and returns the derived DAMM v2
+ * pool, partner position, position NFT account, and base vault addresses.
  */
 export async function buildManualMigrateToDammV2Tx(params: {
   payer: PublicKey;
@@ -304,22 +306,114 @@ export async function buildManualMigrateToDammV2Tx(params: {
   rpcUrl?: string;
 }): Promise<{
   tx: Transaction;
-  firstPositionNftAddress: string;
-  secondPositionNftAddress: string;
+  signers: Keypair[];
+  dammV2Pool: string;
+  dammV2Position: string;
+  dammV2PositionNftAccount: string;
+  dammV2BaseVault: string;
 }> {
   const client = getDbcClient(params.rpcUrl);
   const dammConfig =
     DAMM_V2_MIGRATION_FEE_ADDRESS[params.dammFeeOptionIndex ?? 2]; // 100 bps default
 
-  const res = await client.migration.migrateToDammV2({
+  const pool = await client.state.getPool(toKitAddress(params.poolAddress));
+  if (!pool) throw new Error("DBC virtual pool not found on devnet.");
+  const config = await client.state.getPoolConfig(pool.poolState.config);
+  if (!config) throw new Error("DBC pool config not found on devnet.");
+
+  const firstPosNftKeypair = Keypair.generate();
+  const secondPosNftKeypair = Keypair.generate();
+
+  const {
+    getMigrationDammV2Instruction,
+    deriveDammV2PoolAddress,
+    deriveDbcPoolAuthority,
+    getTokenProgram,
+    DAMM_V2_PROGRAM_ID: DBC_SDK_DAMM_V2_ID,
+  } = await import("@meteora-ag/dynamic-bonding-curve-sdk");
+  const {
+    DAMM_V2_POOL_AUTHORITY,
+    DAMM_V2_PROGRAM_ID,
+    DBC_PROGRAM_ID,
+  } = await import("@/lib/constants");
+
+  const baseMint = pool.poolState.baseMint;
+  const quoteMint = config.quoteMint;
+
+  const dammPool = await deriveDammV2PoolAddress(dammConfig, baseMint, quoteMint);
+  const dammPoolPk = new PublicKey(dammPool);
+  const baseMintPk = new PublicKey(baseMint);
+  const quoteMintPk = new PublicKey(quoteMint);
+  const virtualPoolPk = new PublicKey(params.poolAddress);
+
+  const poolAuthority = await deriveDbcPoolAuthority();
+  const [migrationMetadata] = PublicKey.findProgramAddressSync(
+    [Buffer.from("damm_v2"), virtualPoolPk.toBuffer()],
+    DBC_PROGRAM_ID
+  );
+  const [firstPosition] = PublicKey.findProgramAddressSync(
+    [Buffer.from("position"), firstPosNftKeypair.publicKey.toBuffer()],
+    DAMM_V2_PROGRAM_ID
+  );
+  const [firstPositionNftAccount] = PublicKey.findProgramAddressSync(
+    [Buffer.from("position_nft_account"), firstPosNftKeypair.publicKey.toBuffer()],
+    DAMM_V2_PROGRAM_ID
+  );
+  const [secondPosition] = PublicKey.findProgramAddressSync(
+    [Buffer.from("position"), secondPosNftKeypair.publicKey.toBuffer()],
+    DAMM_V2_PROGRAM_ID
+  );
+  const [secondPositionNftAccount] = PublicKey.findProgramAddressSync(
+    [Buffer.from("position_nft_account"), secondPosNftKeypair.publicKey.toBuffer()],
+    DAMM_V2_PROGRAM_ID
+  );
+  const [tokenAVault] = PublicKey.findProgramAddressSync(
+    [Buffer.from("token_vault"), baseMintPk.toBuffer(), dammPoolPk.toBuffer()],
+    DAMM_V2_PROGRAM_ID
+  );
+  const [tokenBVault] = PublicKey.findProgramAddressSync(
+    [Buffer.from("token_vault"), quoteMintPk.toBuffer(), dammPoolPk.toBuffer()],
+    DAMM_V2_PROGRAM_ID
+  );
+  const [dammEventAuthority] = PublicKey.findProgramAddressSync(
+    [Buffer.from("__event_authority")],
+    DAMM_V2_PROGRAM_ID
+  );
+
+  const instruction = getMigrationDammV2Instruction({
+    virtualPool: toKitAddress(params.poolAddress),
+    migrationMetadata: toKitAddress(migrationMetadata),
+    config: pool.poolState.config,
+    poolAuthority,
+    pool: dammPool,
+    firstPositionNftMint: toKitSigner(firstPosNftKeypair.publicKey),
+    firstPosition: toKitAddress(firstPosition),
+    firstPositionNftAccount: toKitAddress(firstPositionNftAccount),
+    secondPositionNftMint: toKitSigner(secondPosNftKeypair.publicKey),
+    secondPosition: toKitAddress(secondPosition),
+    secondPositionNftAccount: toKitAddress(secondPositionNftAccount),
+    dammPoolAuthority: toKitAddress(DAMM_V2_POOL_AUTHORITY),
+    ammProgram: DBC_SDK_DAMM_V2_ID,
+    baseMint,
+    quoteMint,
+    tokenAVault: toKitAddress(tokenAVault),
+    tokenBVault: toKitAddress(tokenBVault),
+    baseVault: pool.poolState.baseVault,
+    quoteVault: pool.poolState.quoteVault,
     payer: toKitSigner(params.payer),
-    pool: toKitAddress(params.poolAddress),
-    dammConfig,
+    tokenBaseProgram: getTokenProgram(config.tokenType),
+    tokenQuoteProgram: getTokenProgram(config.quoteTokenFlag),
+    token2022Program: toKitAddress("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"),
+    dammEventAuthority: toKitAddress(dammEventAuthority),
+    systemProgram: toKitAddress("11111111111111111111111111111111"),
   });
 
   return {
-    tx: kitInstructionsToWeb3Tx(res.instructions),
-    firstPositionNftAddress: String(res.firstPositionNftKeypair.address),
-    secondPositionNftAddress: String(res.secondPositionNftKeypair.address),
+    tx: kitInstructionsToWeb3Tx([instruction]),
+    signers: [firstPosNftKeypair, secondPosNftKeypair],
+    dammV2Pool: String(dammPool),
+    dammV2Position: firstPosition.toBase58(),
+    dammV2PositionNftAccount: firstPositionNftAccount.toBase58(),
+    dammV2BaseVault: tokenAVault.toBase58(),
   };
 }

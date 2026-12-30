@@ -5,6 +5,7 @@ import { buildMerkleTree } from "@/lib/merkle";
 import {
   computeHolderAllocations,
   fetchCirculatingHolders,
+  getDefaultExcludedSnapshotOwners,
 } from "@/lib/snapshot";
 import {
   getTranche,
@@ -12,10 +13,20 @@ import {
   saveEpoch,
   type EpochRecord,
 } from "@/lib/storage";
+import { fetchDbcPoolSummary } from "@/lib/meteora/dbc";
+import { fetchDammV2PoolSummary } from "@/lib/meteora/dammv2";
 import {
   deriveEpochDistributorPda,
   deriveEpochVaultAta,
 } from "@/lib/anchor/distributor";
+
+function parsePublicKeyParam(raw: string): PublicKey | null {
+  try {
+    return new PublicKey(raw);
+  } catch {
+    return null;
+  }
+}
 
 export async function GET(
   _request: Request,
@@ -23,7 +34,14 @@ export async function GET(
 ) {
   try {
     const { trancheMint } = await context.params;
-    const epochs = listEpochs(trancheMint);
+    const mintPk = parsePublicKeyParam(trancheMint);
+    if (!mintPk) {
+      return NextResponse.json(
+        { error: "Invalid Base58 trancheMint parameter." },
+        { status: 400 }
+      );
+    }
+    const epochs = listEpochs(mintPk.toBase58());
     return NextResponse.json({ epochs });
   } catch (err) {
     return NextResponse.json(
@@ -35,8 +53,11 @@ export async function GET(
 
 /**
  * Snapshots live circulating SPL token holders on devnet for `trancheMint`,
- * excluding protocol pool vaults (DBC base vault & migrated DAMM v2 vault),
- * builds the deterministic Keccak-256 Merkle tree, and persists the epoch manifest.
+ * fetching live DBC & DAMM v2 vault addresses on-chain + excluding Meteora global
+ * pool_authority PDAs so protocol reserves never leak into holder payouts.
+ *
+ * Pass `commit: false` to preview and build the Merkle root before signing;
+ * pass `commit: true` (or `epochRecord` + tx signatures) to persist after on-chain confirmation.
  */
 export async function POST(
   request: Request,
@@ -44,39 +65,84 @@ export async function POST(
 ) {
   try {
     const { trancheMint } = await context.params;
+    const trancheMintPk = parsePublicKeyParam(trancheMint);
+    if (!trancheMintPk) {
+      return NextResponse.json(
+        { error: "Invalid Base58 trancheMint parameter." },
+        { status: 400 }
+      );
+    }
+
     const body = (await request.json()) as {
       authority: string;
       totalAmountAtomic: string;
       shipmentRef: string;
       usdcMint: string;
+      commit?: boolean;
+      epochRecord?: EpochRecord;
       initTxSignature?: string;
       fundTxSignature?: string;
     };
 
-    const trancheMintPk = new PublicKey(trancheMint);
+    // Commit path after on-chain confirmation
+    if (body.commit === true && body.epochRecord) {
+      if (body.epochRecord.trancheMint !== trancheMintPk.toBase58()) {
+        return NextResponse.json(
+          { error: "Epoch record trancheMint mismatch." },
+          { status: 400 }
+        );
+      }
+      const finalized: EpochRecord = {
+        ...body.epochRecord,
+        initTxSignature: body.initTxSignature ?? body.epochRecord.initTxSignature,
+        fundTxSignature: body.fundTxSignature ?? body.epochRecord.fundTxSignature,
+      };
+      saveEpoch(finalized);
+      return NextResponse.json({ epoch: finalized }, { status: 201 });
+    }
+
     const authorityPk = new PublicKey(body.authority);
     const usdcMintPk = new PublicKey(body.usdcMint);
     const totalAmount = BigInt(body.totalAmountAtomic);
 
-    if (!body.shipmentRef?.trim() || body.shipmentRef.length > 64) {
+    const refUtf8Len = Buffer.byteLength(body.shipmentRef?.trim() ?? "", "utf8");
+    if (refUtf8Len === 0 || refUtf8Len > 64) {
       return NextResponse.json(
-        { error: "shipmentRef must be between 1 and 64 characters." },
+        { error: "shipmentRef must be between 1 and 64 UTF-8 bytes." },
         { status: 400 }
       );
     }
 
-    const tranche = getTranche(trancheMint);
+    const tranche = getTranche(trancheMintPk.toBase58());
+    if (!tranche) {
+      return NextResponse.json(
+        { error: "Tranche not found in registry; refusing unguarded snapshot." },
+        { status: 404 }
+      );
+    }
+
+    // Fetch live on-chain DBC & DAMM v2 base vaults to guarantee zero LP reserve leakage
+    const [liveDbc, liveDamm] = await Promise.all([
+      fetchDbcPoolSummary(tranche.dbcPool),
+      tranche.dammV2Pool
+        ? fetchDammV2PoolSummary(tranche.dammV2Pool)
+        : Promise.resolve(null),
+    ]);
+
     const excludedVaults = [
-      tranche?.dbcPool,
-      tranche?.dbcBaseVault,
-      tranche?.dammV2Pool,
-      tranche?.dammV2BaseVault,
+      ...getDefaultExcludedSnapshotOwners(),
+      tranche.dbcPool,
+      tranche.dbcBaseVault,
+      liveDbc?.baseVault,
+      tranche.dammV2Pool,
+      tranche.dammV2BaseVault,
+      liveDamm?.tokenAVault,
     ].filter((v): v is string => Boolean(v));
 
     const connection = new Connection(DEVNET_RPC_URL, "confirmed");
     const { holders, snapshotSlot } = await fetchCirculatingHolders(
       connection,
-      trancheMint,
+      trancheMintPk.toBase58(),
       excludedVaults
     );
 
@@ -87,7 +153,7 @@ export async function POST(
     );
     const manifest = buildMerkleTree(entitlements);
 
-    const existing = listEpochs(trancheMint);
+    const existing = listEpochs(trancheMintPk.toBase58());
     const nextIndex = existing.length > 0 ? existing[0].epochIndex + 1 : 0;
 
     const [epochPda] = deriveEpochDistributorPda(
@@ -98,7 +164,7 @@ export async function POST(
     const vaultAta = deriveEpochVaultAta(epochPda, usdcMintPk);
 
     const record: EpochRecord = {
-      trancheMint,
+      trancheMint: trancheMintPk.toBase58(),
       epochIndex: nextIndex,
       authority: authorityPk.toBase58(),
       epochPda: epochPda.toBase58(),
@@ -113,7 +179,9 @@ export async function POST(
       manifest,
     };
 
-    saveEpoch(record);
+    if (body.commit !== false) {
+      saveEpoch(record);
+    }
 
     return NextResponse.json(
       {
@@ -122,7 +190,7 @@ export async function POST(
         epochPda: record.epochPda,
         vaultAta: record.vaultAta,
       },
-      { status: 201 }
+      { status: body.commit === false ? 200 : 201 }
     );
   } catch (err) {
     return NextResponse.json(

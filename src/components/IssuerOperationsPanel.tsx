@@ -11,6 +11,7 @@ import {
   buildFundFromDbcMigrationFeeTx,
   buildFundFromDbcPartnerSurplusTx,
   buildFundFromDbcPartnerTradingFeeTx,
+  buildTransferPositionNftToDfsTx,
   type DfsVaultBreakdown,
 } from "@/lib/meteora/dfs";
 import { buildManualMigrateToDammV2Tx } from "@/lib/meteora/dbc";
@@ -309,21 +310,25 @@ export function IssuerOperationsPanel({
               disabled={busyAction !== null}
               onClick={() =>
                 runAction("migrate", "Manual Migration to Meteora DAMM v2", async () => {
-                  const { tx } = await buildManualMigrateToDammV2Tx({
+                  const res = await buildManualMigrateToDammV2Tx({
                     payer: publicKey!,
                     poolAddress: tranche.dbcPool,
                   });
-                  const sig = await sendTransaction(tx, connection);
+                  const sig = await sendTransaction(res.tx, connection, {
+                    signers: res.signers,
+                  });
                   await connection.confirmTransaction(sig, "confirmed");
+                  setDammPoolInput(res.dammV2Pool);
+                  setDammPosInput(res.dammV2Position);
+                  setDammNftInput(res.dammV2PositionNftAccount);
                   return {
                     sig,
                     extraPatch: {
                       status: "graduated",
-                      ...(dammPoolInput ? { dammV2Pool: dammPoolInput.trim() } : {}),
-                      ...(dammPosInput ? { dammV2Position: dammPosInput.trim() } : {}),
-                      ...(dammNftInput
-                        ? { dammV2PositionNftAccount: dammNftInput.trim() }
-                        : {}),
+                      dammV2Pool: res.dammV2Pool,
+                      dammV2Position: res.dammV2Position,
+                      dammV2PositionNftAccount: res.dammV2PositionNftAccount,
+                      dammV2BaseVault: res.dammV2BaseVault,
                     },
                   };
                 })
@@ -331,6 +336,26 @@ export function IssuerOperationsPanel({
               className="px-3 py-1.5 bg-[#1F1713] hover:bg-[#A84423] text-[#FBF9F4] font-mono-tabular text-[10px] uppercase tracking-[0.12em] cursor-pointer disabled:opacity-50"
             >
               {busyAction === "migrate" ? "Migrating…" : "Graduate to DAMM v2"}
+            </button>
+
+            <button
+              type="button"
+              disabled={busyAction !== null || !dammNftInput}
+              onClick={() =>
+                runAction("nft-owner", "Transfer DAMM v2 Position NFT to DFS PDA", async () => {
+                  const tx = buildTransferPositionNftToDfsTx({
+                    positionNftAccount: new PublicKey(dammNftInput.trim()),
+                    currentOwner: publicKey!,
+                    dfsVaultPda: new PublicKey(tranche.dfsVaultPda),
+                  });
+                  const sig = await sendTransaction(tx, connection);
+                  await connection.confirmTransaction(sig, "confirmed");
+                  return { sig };
+                })
+              }
+              className="px-3 py-1.5 border border-[#1F1713] text-[#1F1713] hover:bg-[#EFE9DC] font-mono-tabular text-[10px] uppercase tracking-[0.12em] cursor-pointer disabled:opacity-40"
+            >
+              {busyAction === "nft-owner" ? "Transferring…" : "Transfer NFT → DFS"}
             </button>
 
             <button
@@ -367,7 +392,7 @@ export function IssuerOperationsPanel({
           </div>
         </div>
 
-        {/* 6. Publish Holder Payout Epoch (Snapshot -> claimUserFee2 -> Anchor initialize_epoch) */}
+        {/* 6. Publish Holder Payout Epoch (Preview Snapshot -> Sign claimUserFee2 + initialize_epoch -> Commit) */}
         <div className="border border-[#DED5C7] bg-[#F6F2EA] p-4 space-y-3">
           <div>
             <p className="font-mono-tabular text-[10px] uppercase tracking-[0.14em] text-[#9A6B16] font-semibold">
@@ -401,6 +426,13 @@ export function IssuerOperationsPanel({
                   "publish-epoch",
                   `Publish Holder Payout Epoch (${shipmentRef})`,
                   async () => {
+                    if (publicKey!.toBase58() !== tranche.holderPoolAuthority) {
+                      throw new Error(
+                        `Connect the designated Holder Payout Pool wallet (${tranche.holderPoolAuthority}) to publish an epoch.`
+                      );
+                    }
+
+                    // 1. Preview snapshot & Merkle root without writing to disk yet
                     const snapRes = await fetch(
                       `/api/epochs/${tranche.baseMint}`,
                       {
@@ -411,6 +443,7 @@ export function IssuerOperationsPanel({
                           totalAmountAtomic: holderPoolUnclaimed.toString(),
                           shipmentRef: shipmentRef.trim(),
                           usdcMint: tranche.quoteMint,
+                          commit: false,
                         }),
                       }
                     );
@@ -419,6 +452,7 @@ export function IssuerOperationsPanel({
                       throw new Error(snapData.error || "Snapshot failed.");
                     }
 
+                    // 2. Build & confirm atomic initialize_epoch + DFS claimUserFee2 tx
                     const epochPda = new PublicKey(snapData.epochPda);
                     const { instruction: initIx } = buildInitializeEpochIx({
                       authority: publicKey!,
@@ -446,6 +480,19 @@ export function IssuerOperationsPanel({
 
                     const sig = await sendTransaction(combinedTx, connection);
                     await connection.confirmTransaction(sig, "confirmed");
+
+                    // 3. Persist epoch manifest only after on-chain confirmation
+                    await fetch(`/api/epochs/${tranche.baseMint}`, {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        commit: true,
+                        epochRecord: snapData.epoch,
+                        initTxSignature: sig,
+                        fundTxSignature: sig,
+                      }),
+                    });
+
                     return { sig };
                   }
                 )

@@ -1,10 +1,20 @@
 import { Connection, PublicKey } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, AccountLayout } from "@solana/spl-token";
+import { DAMM_V2_POOL_AUTHORITY, DBC_POOL_AUTHORITY } from "@/lib/constants";
 import type { HolderEntitlement } from "./merkle";
 
 export interface RawHolderBalance {
   wallet: string;
   balance: bigint;
+}
+
+/**
+ * Protocol pool vaults are owned by Meteora's global pool_authority PDAs rather than
+ * individual pool addresses. Excluding these owners guarantees LP/curve reserves can
+ * never leak into circulating holder snapshots.
+ */
+export function getDefaultExcludedSnapshotOwners(): string[] {
+  return [DBC_POOL_AUTHORITY.toBase58(), DAMM_V2_POOL_AUTHORITY.toBase58()];
 }
 
 /**
@@ -79,7 +89,10 @@ export async function fetchCirculatingHolders(
   excludedAddresses: string[]
 ): Promise<{ holders: RawHolderBalance[]; snapshotSlot: number }> {
   const mintPubkey = new PublicKey(trancheMint);
-  const excludedSet = new Set(excludedAddresses.filter(Boolean));
+  const excludedSet = new Set([
+    ...getDefaultExcludedSnapshotOwners(),
+    ...excludedAddresses.filter(Boolean),
+  ]);
   const snapshotSlot = await connection.getSlot("confirmed");
 
   const accounts = await connection.getProgramAccounts(TOKEN_PROGRAM_ID, {

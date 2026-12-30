@@ -49,11 +49,18 @@ export async function fetchDammV2PoolSummary(
   }
 }
 
+export function normalizeDammV2SlippageBps(slippageBps?: number): number {
+  if (slippageBps === undefined || !Number.isFinite(slippageBps) || slippageBps < 0) {
+    return 100;
+  }
+  return Math.round(slippageBps);
+}
+
 export async function getDammV2SwapQuote(params: {
   poolAddress: string;
   inputTokenMint: string;
   amountIn: bigint;
-  slippagePercent?: number;
+  slippageBps?: number;
   rpcUrl?: string;
 }): Promise<{
   outputAmount: bigint;
@@ -69,7 +76,7 @@ export async function getDammV2SwapQuote(params: {
   const quote = cpAmm.getQuote({
     inAmount: params.amountIn,
     inputTokenMint: toKitAddress(params.inputTokenMint),
-    slippage: params.slippagePercent ?? 1,
+    slippage: normalizeDammV2SlippageBps(params.slippageBps),
     poolState,
     currentTime,
     currentSlot,

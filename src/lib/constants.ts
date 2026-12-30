@@ -13,6 +13,15 @@ export const DFS_PROGRAM_ID = new PublicKey(
 export const DAMM_V2_PROGRAM_ID = new PublicKey(
   "cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG"
 );
+export const DBC_POOL_AUTHORITY = new PublicKey(
+  "FhVo3mqL8PW5pH5U2CN4XE33DokiyZnUwuGpH2hmHLuM"
+);
+export const DBC_EVENT_AUTHORITY = new PublicKey(
+  "8Ks12pbrD6PXxfty1hVQiE9sc289zgU1zHkvXhrSdriF"
+);
+export const DAMM_V2_POOL_AUTHORITY = new PublicKey(
+  "HLnpSz9h2S4hiLQ43rnSD9XkcUThA7B8hQMKmDaiTLcC"
+);
 export const CIRCLE_DEVNET_USDC_MINT = new PublicKey(
   "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
 );

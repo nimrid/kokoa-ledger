@@ -89,7 +89,7 @@ export function SwapTicket({
             poolAddress: tranche.dammV2Pool,
             inputTokenMint: inputMint,
             amountIn: amountInAtomic,
-            slippagePercent: slippageBps / 100,
+            slippageBps,
           });
           if (!cancelled) {
             setQuote({

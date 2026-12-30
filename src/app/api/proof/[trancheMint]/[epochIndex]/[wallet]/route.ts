@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { PublicKey } from "@solana/web3.js";
 import { getEpoch, getEpochProof } from "@/lib/storage";
 
 export async function GET(
@@ -9,17 +10,29 @@ export async function GET(
 ) {
   try {
     const { trancheMint, epochIndex, wallet } = await context.params;
+    let normalizedMint: string;
+    let normalizedWallet: string;
+    try {
+      normalizedMint = new PublicKey(trancheMint).toBase58();
+      normalizedWallet = new PublicKey(wallet).toBase58();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid Base58 trancheMint or wallet address." },
+        { status: 400 }
+      );
+    }
+
     const idx = Number(epochIndex);
     if (!Number.isInteger(idx) || idx < 0) {
       return NextResponse.json({ error: "Invalid epoch index." }, { status: 400 });
     }
 
-    const epoch = getEpoch(trancheMint, idx);
+    const epoch = getEpoch(normalizedMint, idx);
     if (!epoch) {
       return NextResponse.json({ error: "Epoch not found." }, { status: 404 });
     }
 
-    const match = getEpochProof(trancheMint, idx, wallet);
+    const match = getEpochProof(normalizedMint, idx, normalizedWallet);
     if (!match) {
       return NextResponse.json({
         eligible: false,

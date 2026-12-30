@@ -4,13 +4,48 @@ import {
   SystemProgram,
   Transaction,
 } from "@solana/web3.js";
-import { TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
 import BN from "bn.js";
 import {
   DynamicFeeSharingClient,
   deriveFeeVaultPdaAddress,
   deriveTokenVaultAddress,
+  setTokenAccountOwnerTx,
 } from "@meteora-ag/dynamic-fee-sharing-sdk";
+import {
+  DBC_EVENT_AUTHORITY,
+  DBC_POOL_AUTHORITY,
+  DBC_PROGRAM_ID,
+} from "@/lib/constants";
+import { fetchDbcPoolSummary } from "./dbc";
+
+const DBC_WITHDRAW_MIGRATION_FEE_DISC = [237, 142, 45, 23, 129, 6, 222, 162];
+
+/**
+ * Builds the raw DBC `withdraw_migration_fee` CPI payload for partner claims (`flag = 0`).
+ * Used directly because `@meteora-ag/dynamic-fee-sharing-sdk@1.1.0` inverts its JS-side
+ * `hasPartner` validation check (`isPartner: true` -> `hasPartner = 0` -> checks `creator`).
+ */
+export function buildPartnerDbcMigrationFeePayload(): Buffer {
+  return Buffer.from([...DBC_WITHDRAW_MIGRATION_FEE_DISC, 0]);
+}
+
+/**
+ * Transfers ownership of a DAMM v2 Token-2022 position NFT account to the DFS PDA vault
+ * so `fundByClaimDammV2Fee` passes Meteora DFS's position ownership check.
+ */
+export function buildTransferPositionNftToDfsTx(params: {
+  positionNftAccount: PublicKey;
+  currentOwner: PublicKey;
+  dfsVaultPda: PublicKey;
+}): Transaction {
+  return setTokenAccountOwnerTx(
+    params.positionNftAccount,
+    params.currentOwner,
+    params.dfsVaultPda,
+    TOKEN_2022_PROGRAM_ID
+  );
+}
 
 export interface DfsRecipientInput {
   address: string;
@@ -204,13 +239,39 @@ export async function buildFundFromDbcMigrationFeeTx(params: {
   virtualPool: PublicKey;
 }): Promise<Transaction> {
   const client = new DynamicFeeSharingClient(params.connection, "confirmed");
-  return client.fundByWithdrawDbcMigrationFee({
-    signer: params.signer,
-    feeVault: params.feeVault,
-    poolConfig: params.poolConfig,
-    virtualPool: params.virtualPool,
-    isPartner: true,
-  });
+  const pool = await fetchDbcPoolSummary(params.virtualPool.toBase58());
+  if (!pool) {
+    throw new Error("DBC virtual pool not found on devnet.");
+  }
+
+  const tokenVault = deriveTokenVaultAddress(params.feeVault);
+  const quoteMint = new PublicKey(pool.quoteMint);
+  const quoteVault = new PublicKey(pool.quoteVault);
+  const payload = buildPartnerDbcMigrationFeePayload();
+
+  const remainingAccounts = [
+    { pubkey: DBC_POOL_AUTHORITY, isSigner: false, isWritable: false },
+    { pubkey: params.poolConfig, isSigner: false, isWritable: true },
+    { pubkey: params.virtualPool, isSigner: false, isWritable: true },
+    { pubkey: tokenVault, isSigner: false, isWritable: true },
+    { pubkey: quoteVault, isSigner: false, isWritable: true },
+    { pubkey: quoteMint, isSigner: false, isWritable: false },
+    { pubkey: params.feeVault, isSigner: false, isWritable: true },
+    { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+    { pubkey: DBC_EVENT_AUTHORITY, isSigner: false, isWritable: false },
+    { pubkey: DBC_PROGRAM_ID, isSigner: false, isWritable: false },
+  ];
+
+  return client.program.methods
+    .fundByClaimingFee(payload)
+    .accountsPartial({
+      feeVault: params.feeVault,
+      tokenVault,
+      signer: params.signer,
+      sourceProgram: DBC_PROGRAM_ID,
+    })
+    .remainingAccounts(remainingAccounts)
+    .transaction();
 }
 
 export async function buildFundFromDbcPartnerSurplusTx(params: {
