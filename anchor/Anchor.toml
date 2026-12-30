@@ -5,11 +5,11 @@ resolution = true
 skip-lint = false
 
 [programs.devnet]
-cocoa_receipt_distributor = "CoCoa11111111111111111111111111111111111111"
+cocoa_receipt_distributor = "6TzRMAP9mbSCuewqJDyryNuTqfDhXQdYNLnMcpaaz2AP"
 
 [registry]
 url = "https://api.apr.dev"
 
 [provider]
-cluster = "Devnet"
+cluster = "devnet"
 wallet = "~/.config/solana/id.json"

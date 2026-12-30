@@ -4,7 +4,7 @@ use anchor_spl::token::{self, Mint, Token, TokenAccount, Transfer};
 
 pub mod merkle;
 
-declare_id!("CoCoa11111111111111111111111111111111111111");
+declare_id!("6TzRMAP9mbSCuewqJDyryNuTqfDhXQdYNLnMcpaaz2AP");
 
 pub const MAX_SHIPMENT_REF_LEN: usize = 64;
 
