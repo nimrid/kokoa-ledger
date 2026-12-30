@@ -41,7 +41,7 @@ export async function GET(
         { status: 400 }
       );
     }
-    const epochs = listEpochs(mintPk.toBase58());
+    const epochs = await listEpochs(mintPk.toBase58());
     return NextResponse.json({ epochs });
   } catch (err) {
     return NextResponse.json(
@@ -97,7 +97,7 @@ export async function POST(
         initTxSignature: body.initTxSignature ?? body.epochRecord.initTxSignature,
         fundTxSignature: body.fundTxSignature ?? body.epochRecord.fundTxSignature,
       };
-      saveEpoch(finalized);
+      await saveEpoch(finalized);
       return NextResponse.json({ epoch: finalized }, { status: 201 });
     }
 
@@ -113,7 +113,7 @@ export async function POST(
       );
     }
 
-    const tranche = getTranche(trancheMintPk.toBase58());
+    const tranche = await getTranche(trancheMintPk.toBase58());
     if (!tranche) {
       return NextResponse.json(
         { error: "Tranche not found in registry; refusing unguarded snapshot." },
@@ -153,7 +153,7 @@ export async function POST(
     );
     const manifest = buildMerkleTree(entitlements);
 
-    const existing = listEpochs(trancheMintPk.toBase58());
+    const existing = await listEpochs(trancheMintPk.toBase58());
     const nextIndex = existing.length > 0 ? existing[0].epochIndex + 1 : 0;
 
     const [epochPda] = deriveEpochDistributorPda(
@@ -180,7 +180,7 @@ export async function POST(
     };
 
     if (body.commit !== false) {
-      saveEpoch(record);
+      await saveEpoch(record);
     }
 
     return NextResponse.json(

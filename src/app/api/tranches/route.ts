@@ -9,7 +9,7 @@ import {
 
 export async function GET() {
   try {
-    const tranches = listTranches();
+    const tranches = await listTranches();
     return NextResponse.json({ tranches });
   } catch (err) {
     return NextResponse.json(
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     new PublicKey(body.dbcPool);
     new PublicKey(body.dfsVaultPda);
 
-    saveTranche({
+    await saveTranche({
       ...body,
       id: body.id || `${body.symbol.toLowerCase()}-${body.baseMint.slice(0, 6)}`,
       createdAt: body.createdAt || new Date().toISOString(),
@@ -98,7 +98,7 @@ export async function PATCH(request: Request) {
       }
     }
 
-    const tranche = updateTranche(idOrMint, safePatch);
+    const tranche = await updateTranche(idOrMint, safePatch);
     return NextResponse.json({ tranche });
   } catch (err) {
     return NextResponse.json(

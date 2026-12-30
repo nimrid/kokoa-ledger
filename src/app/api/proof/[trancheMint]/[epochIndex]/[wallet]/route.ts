@@ -27,12 +27,12 @@ export async function GET(
       return NextResponse.json({ error: "Invalid epoch index." }, { status: 400 });
     }
 
-    const epoch = getEpoch(normalizedMint, idx);
+    const epoch = await getEpoch(normalizedMint, idx);
     if (!epoch) {
       return NextResponse.json({ error: "Epoch not found." }, { status: 404 });
     }
 
-    const match = getEpochProof(normalizedMint, idx, normalizedWallet);
+    const match = await getEpochProof(normalizedMint, idx, normalizedWallet);
     if (!match) {
       return NextResponse.json({
         eligible: false,

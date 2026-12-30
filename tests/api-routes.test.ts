@@ -96,7 +96,7 @@ describe("Kokoa Ledger API Routes", () => {
     const manifest = buildMerkleTree([
       { index: 0, wallet: testHolder, tokenBalance: "1000000", amount: "250000000" },
     ]);
-    saveEpoch({
+    await saveEpoch({
       trancheMint: testMint,
       epochIndex: 0,
       authority: Keypair.generate().publicKey.toBase58(),

@@ -43,6 +43,17 @@ pnpm typecheck
 cargo test --manifest-path anchor/programs/cocoa_receipt_distributor/Cargo.toml
 ```
 
+### Deploying on Vercel + Upstash Redis
+
+1. Import `nimrid/kokoa-ledger` in Vercel (Next.js 15 is auto-detected).
+2. Attach an **Upstash Redis** database from the Vercel Marketplace (or copy `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` from Upstash Console — the storage adapter supports both `UPSTASH_REDIS_REST_*` and `KV_REST_API_*` env vars automatically).
+3. Add these environment variables in Vercel Project Settings:
+   - `NEXT_PUBLIC_SOLANA_RPC_URL=https://api.devnet.solana.com`
+   - `NEXT_PUBLIC_COCOA_DISTRIBUTOR_PROGRAM_ID=6TzRMAP9mbSCuewqJDyryNuTqfDhXQdYNLnMcpaaz2AP`
+   - `NEXT_PUBLIC_TEST_USDC_MINT=GjBZt1WaPGnDqdSbZMWmUeQA4tUSr5J5hn5EHJSWiNK6`
+   - `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN` *(or `KV_REST_API_URL` & `KV_REST_API_TOKEN`)*
+   - *(Optional)* `FAUCET_KEYPAIR_JSON` if you want the 1-click `tUSDC` faucet enabled on Vercel.
+
 ### Deploying the Anchor Program (SBPF v3 / SIMD-0500)
 
 ```bash
