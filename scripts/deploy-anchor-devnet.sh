@@ -8,7 +8,7 @@ ANCHOR_DIR="$ROOT_DIR/anchor"
 cd "$ANCHOR_DIR"
 
 solana config set --url https://api.devnet.solana.com >/dev/null
-cargo build-sbf --tools-version v1.57 \
+cargo build-sbf --tools-version v1.57 --arch v3 \
   --manifest-path programs/cocoa_receipt_distributor/Cargo.toml \
   --sbf-out-dir target/deploy
 
