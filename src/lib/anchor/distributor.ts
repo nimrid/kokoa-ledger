@@ -10,14 +10,16 @@ import {
   TOKEN_PROGRAM_ID,
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
-import { createHash } from "node:crypto";
 import { COCOA_DISTRIBUTOR_PROGRAM_ID } from "@/lib/constants";
 
-function anchorDiscriminator(ixName: string): Buffer {
-  return createHash("sha256")
-    .update(`global:${ixName}`)
-    .digest()
-    .subarray(0, 8);
+// Precomputed Anchor 8-byte discriminators: sha256("global:<ix_name>")[0..8]
+const ANCHOR_DISCRIMINATORS: Record<"initialize_epoch" | "claim_receipt", Buffer> = {
+  initialize_epoch: Buffer.from([19, 114, 86, 107, 206, 21, 45, 39]),
+  claim_receipt: Buffer.from([152, 17, 220, 46, 22, 147, 138, 116]),
+};
+
+function anchorDiscriminator(ixName: "initialize_epoch" | "claim_receipt"): Buffer {
+  return ANCHOR_DISCRIMINATORS[ixName];
 }
 
 function u64Le(val: bigint): Buffer {
