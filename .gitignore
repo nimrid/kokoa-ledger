@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+dist/
+.env
+.env.local
+.superpowers/
+anchor/target/
+anchor/.anchor/
+data/faucet-keypair.json
+*.log

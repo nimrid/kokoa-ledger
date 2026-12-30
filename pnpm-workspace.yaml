@@ -1,0 +1,6 @@
+onlyBuiltDependencies:
+  - esbuild
+  - bigint-buffer
+  - protobufjs
+  - bufferutil
+  - utf-8-validate

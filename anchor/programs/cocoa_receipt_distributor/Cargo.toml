@@ -1,0 +1,22 @@
+[package]
+name = "cocoa_receipt_distributor"
+version = "0.1.0"
+description = "Trustless Keccak-256 Merkle receipt distributor for Kokoa Ledger on Solana devnet"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "cocoa_receipt_distributor"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+
+[dependencies]
+anchor-lang = { version = "0.31.1", features = ["init-if-needed"] }
+anchor-spl = "0.31.1"
+solana-keccak-hasher = "2.2.1"
